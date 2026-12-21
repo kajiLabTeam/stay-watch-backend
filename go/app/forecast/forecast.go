@@ -1,0 +1,192 @@
+// Package forecast は、1 人分の入退室ログから日単位の予測（統合計画の層 1・層 2）を作る。
+// DB に依存しない。計算は stay-watch-predict を使う。
+package forecast
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"time"
+
+	"github.com/kajiLabTeam/stay-watch-predict/days"
+	"github.com/kajiLabTeam/stay-watch-predict/gmm"
+	"github.com/kajiLabTeam/stay-watch-predict/rate"
+	"github.com/kajiLabTeam/stay-watch-predict/score"
+)
+
+// Points は 1 日を 10 分刻みにした点の数
+const Points = 144
+
+// Stay は 1 回の滞在（logs の start_at, end_at）。JST の時刻。
+// 在室中の滞在は end_at が仮の値（2016-01-01）で、End が Start より前になる
+type Stay struct {
+	Start, End time.Time
+}
+
+// Open は在室中（まだ退室していない）滞在かどうか
+func (s Stay) Open() bool { return s.End.Before(s.Start) }
+
+// Options は予測の設定。初期値は DefaultOptions
+type Options struct {
+	Weighting days.Weighting
+	Prior     rate.Prior
+}
+
+// DefaultOptions は統合計画の初期値（半減期 8 週、α = β = 1）
+var DefaultOptions = Options{
+	Weighting: days.HalfLife{Weeks: days.DefaultHalfLifeWeeks},
+	Prior:     rate.DefaultPrior,
+}
+
+// Day は 1 人・1 曜日の予測
+type Day struct {
+	// Rate はその曜日に来る確率 r（層 1）
+	Rate float64
+	// Presence は 10 分刻み 144 点の在室確率 r·(F来訪 − F退室)
+	Presence []float64
+	// VisitCDF・DepartureCDF は、来る日に限った来訪・退室時刻の CDF（0〜1）。
+	// その曜日に一度も来ていなければ nil
+	VisitCDF, DepartureCDF []float64
+	// RepresentativeVisit・RepresentativeDeparture は代表時刻（"HH:MM"）。データがなければ ""
+	RepresentativeVisit, RepresentativeDeparture string
+
+	person gmm.Person
+}
+
+// daily は 1 日分の最初の入室と最後の退室（分）、その日の退室済みの滞在。
+// open は退室していない滞在がある日（最後の退室時刻が分からない）
+type daily struct {
+	visit, depart float64
+	stays         []score.Stay
+	open          bool
+}
+
+// groupByDay は滞在を入室日ごとにまとめる。日付をまたぐ滞在は、入室した日の 24:00 で打ち切る
+func groupByDay(stays []Stay) map[time.Time]*daily {
+	out := map[time.Time]*daily{}
+	for _, s := range stays {
+		d := days.Of(s.Start)
+		start := gmm.Minutes(s.Start)
+		x := out[d]
+		if x == nil {
+			x = &daily{visit: start, depart: -1}
+			out[d] = x
+		}
+		x.visit = math.Min(x.visit, start)
+		if s.Open() {
+			x.open = true
+			continue
+		}
+		end := 1440.0
+		if days.Of(s.End).Equal(d) {
+			end = math.Max(start, gmm.Minutes(s.End))
+		}
+		x.depart = math.Max(x.depart, end)
+		x.stays = append(x.stays, score.Stay{Day: d, Start: start, End: end})
+	}
+	return out
+}
+
+// Predict は weekday の予測を作る。today とそれ以降のログは使わない
+func Predict(stays []Stay, closed days.Set, today time.Time, weekday time.Weekday, opt Options) Day {
+	byDay := groupByDay(stays)
+	today = days.Of(today)
+	var first time.Time
+	for d := range byDay {
+		if first.IsZero() || d.Before(first) {
+			first = d
+		}
+	}
+	res := Day{Presence: make([]float64, Points)}
+	if first.IsZero() {
+		res.Rate = rate.Rate(nil, opt.Prior)
+		res.person = gmm.Person{R: res.Rate}
+		return res
+	}
+	open := days.OnWeekday(days.Open(first, today, closed), weekday)
+	occurred := days.Set{}
+	var visits, departs []float64
+	for _, d := range open {
+		if x := byDay[d]; x != nil {
+			occurred.Add(d)
+			visits = append(visits, x.visit)
+			if !x.open && x.depart >= 0 {
+				departs = append(departs, x.depart)
+			}
+		}
+	}
+	res.Rate = rate.Rate(rate.Observe(open, occurred, today, opt.Weighting), opt.Prior)
+	p := gmm.Person{R: res.Rate}
+	p.Visit, _ = gmm.Fit(visits)
+	p.Depart, _ = gmm.Fit(departs)
+	res.person = p
+	for i := range Points {
+		res.Presence[i] = p.Present(float64(i * 10))
+	}
+	if p.Visit != nil {
+		res.VisitCDF = curve(p.Visit)
+		res.RepresentativeVisit = clock(p.Visit.Representative())
+	}
+	if p.Depart != nil {
+		res.DepartureCDF = curve(p.Depart)
+		res.RepresentativeDeparture = clock(p.Depart.Representative())
+	}
+	return res
+}
+
+// Remaining は、t（分）までに来ていないときに、これから来る確率
+func (d Day) Remaining(t float64) float64 { return d.person.Remaining(t) }
+
+// Grace は一時的な退室とみなす長さ D（分）。同じ日の退室から再入室までの長さの
+// 95 パーセンタイルで、記録が 5 件未満なら 60 分。today 以降のログは使わない
+func Grace(stays []Stay, today time.Time) float64 {
+	today = days.Of(today)
+	var all []score.Stay
+	for d, x := range groupByDay(stays) {
+		if d.Before(today) {
+			all = append(all, x.stays...)
+		}
+	}
+	return score.Grace(score.Gaps(all))
+}
+
+// Today は今日の入退室の状況
+type Today struct {
+	// Arrived は今日すでに入室したか
+	Arrived bool
+	// LeftAt は今日の最後の退室時刻（分）。今日来ていない、または在室中なら -1
+	LeftAt float64
+}
+
+// TodayStatus は today の入退室の状況を返す
+func TodayStatus(stays []Stay, today time.Time) Today {
+	x := groupByDay(stays)[days.Of(today)]
+	if x == nil {
+		return Today{LeftAt: -1}
+	}
+	if x.open || len(x.stays) == 0 {
+		return Today{Arrived: true, LeftAt: -1}
+	}
+	sort.Slice(x.stays, func(i, j int) bool { return x.stays[i].End < x.stays[j].End })
+	return Today{Arrived: true, LeftAt: x.stays[len(x.stays)-1].End}
+}
+
+func curve(m *gmm.Model) []float64 {
+	out := make([]float64, Points)
+	for i := range out {
+		out[i] = m.CDF(float64(i * 10))
+	}
+	return out
+}
+
+// clock は分を "HH:MM" にする（四捨五入、24 時間で折り返す）
+func clock(m float64) string {
+	t := (int(math.Round(m))%1440 + 1440) % 1440
+	return fmt.Sprintf("%02d:%02d", t/60, t%60)
+}
+
+// Clock は分を "HH:MM" にする
+func Clock(m float64) string { return clock(m) }
+
+// MySQLWeekday は MySQL の WEEKDAY()（月=0〜日=6）を time.Weekday に変える
+func MySQLWeekday(w int) time.Weekday { return time.Weekday((w + 1) % 7) }
