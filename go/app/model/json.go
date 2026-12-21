@@ -231,3 +231,22 @@ type PredictionResult struct {
 	UserID         int64  `json:"userId"`
 	PredictionTime string `json:"predictionTime"`
 }
+
+// 閉室日 1 件（日付は "2006-01-02" 形式）
+type ClosedDayResponse struct {
+	Date   string `json:"date"`
+	Reason string `json:"reason"`
+}
+
+// 閉室日の登録リクエスト
+type ClosedDayRequest struct {
+	Date   string `json:"date" binding:"required"`
+	Reason string `json:"reason"`
+}
+
+// 開室日の一覧
+type OpenDaysResponse struct {
+	From     string   `json:"from"`
+	To       string   `json:"to"`
+	OpenDays []string `json:"openDays"`
+}
