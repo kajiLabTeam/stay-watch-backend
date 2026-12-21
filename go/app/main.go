@@ -6,6 +6,7 @@ import (
 
 	controller "Stay_watch/controller"
 	"Stay_watch/middleware"
+	"Stay_watch/service"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -14,6 +15,7 @@ import (
 
 func main() {
 	log.Println("Start Server")
+	service.StartPatternBatch()
 	SetUpServer().Run(":8082")
 	// v1.GET("/list/simultaneous/:user_id", controller.SimultaneousStayUserList
 }
@@ -69,6 +71,7 @@ func SetUpServer() *gin.Engine {
 		versionEngine.GET("/prediction/time/:action", controller.GetPredictionTime)
 		versionEngine.GET("/prediction/day", controller.GetPredictionDay)
 		versionEngine.GET("/prediction/remaining/visit", controller.GetRemainingVisit)
+		versionEngine.GET("/prediction/pattern", controller.GetPredictionPattern)
 		versionEngine.GET("/admin/closed-days", controller.GetClosedDays)
 		versionEngine.POST("/admin/closed-days", controller.CreateClosedDay)
 		versionEngine.DELETE("/admin/closed-days/:date", controller.DeleteClosedDay)

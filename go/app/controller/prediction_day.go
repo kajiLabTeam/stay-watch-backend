@@ -82,3 +82,35 @@ func GetRemainingVisit(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, res)
 }
+
+// 層 3（日のパターン、試作）：日の型と、型から作った在室確率
+// GET /prediction/pattern?user-id=&weekday=&lambda=
+func GetPredictionPattern(c *gin.Context) {
+	ids, ok := parseUserIDs(c)
+	if !ok {
+		return
+	}
+	weekday, err := strconv.Atoi(c.DefaultQuery("weekday", "0"))
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "Invalid query parameter: weekday must be an integer."})
+		return
+	}
+	if weekday < 0 || weekday > 6 {
+		c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{"error": "Invalid query parameter: weekday must be in 0-6."})
+		return
+	}
+	lambda := service.DefaultPatternLambda
+	if s := c.Query("lambda"); s != "" {
+		lambda, err = strconv.ParseFloat(s, 64)
+		if err != nil || lambda < 0 {
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "Invalid query parameter: lambda must be a non-negative number."})
+			return
+		}
+	}
+	res, err := service.PredictionPatternService{}.Get(ids, weekday, lambda)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}

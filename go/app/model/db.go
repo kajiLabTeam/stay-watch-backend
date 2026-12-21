@@ -107,3 +107,16 @@ type ClosedDay struct {
 	Date      time.Time `gorm:"type:date;uniqueIndex;not null" json:"-"`
 	Reason    string    `gorm:"type:varchar(255)" json:"-"`
 }
+
+// UserPattern は層 3（日のパターン、試作）の当てはめ結果。ユーザごとに 1 行で、夜間の処理が上書きする。
+// Model は stay-watch-predict の pattern.Pattern を JSON にしたもの
+type UserPattern struct {
+	ID        uint      `gorm:"primarykey" json:"-"`
+	CreatedAt time.Time `json:"-"`
+	UpdatedAt time.Time `json:"-"`
+	UserID    int64     `gorm:"uniqueIndex;not null" json:"-"`
+	// Days は当てはめに使った日数
+	Days     int       `gorm:"not null" json:"-"`
+	FittedAt time.Time `gorm:"not null" json:"-"`
+	Model    string    `gorm:"type:mediumtext;not null" json:"-"`
+}
