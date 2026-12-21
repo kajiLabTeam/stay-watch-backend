@@ -97,3 +97,13 @@ type Community struct {
 	gorm.Model
 	Name string
 }
+
+// ClosedDay は研究室が閉まっていた日（年末年始・入試期間・停電など）。
+// 予測の分母（開室日）から除く。手動で登録し、自動判定はしない。
+type ClosedDay struct {
+	ID        uint      `gorm:"primarykey" json:"-"`
+	CreatedAt time.Time `json:"-"`
+	UpdatedAt time.Time `json:"-"`
+	Date      time.Time `gorm:"type:date;uniqueIndex;not null" json:"-"`
+	Reason    string    `gorm:"type:varchar(255)" json:"-"`
+}
