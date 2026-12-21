@@ -12,9 +12,9 @@ jobs:
       - uses: actions/checkout@v3
 
       - name: Set up Go
-        uses: actions/setup-go@v3
+        uses: actions/setup-go@v5
         with:
-          go-version: 1.19
+          go-version-file: go/app/go.mod
       - name: Build
         run: go build -v
         working-directory: ./go/app
@@ -55,9 +55,9 @@ jobs:
         run: mysql --protocol=tcp -h localhost -P 33066 -u user1 -puser -e "SHOW DATABASES"
       - uses: actions/checkout@v3
       - name: Set up Go
-        uses: actions/setup-go@v3
+        uses: actions/setup-go@v5
         with:
-          go-version: 1.19
+          go-version-file: go/app/go.mod
       - name: Test
         run: go test -v
         working-directory: ./go/app/test
