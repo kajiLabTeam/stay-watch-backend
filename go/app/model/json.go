@@ -291,3 +291,35 @@ type RemainingVisitResult struct {
 	// まだ来ていないとき、これから来る確率 r(1−F(t))/(1−r·F(t))。来ていれば null
 	Probability *float64 `json:"probability"`
 }
+
+// GET /prediction/pattern の応答
+type PredictionPatternResponse struct {
+	// 曜日（MySQL の WEEKDAY、月=0）
+	Weekday int `json:"weekday"`
+	// 曜日ごとの割合を全体の割合に寄せる強さ（仮の日数）
+	Lambda float64                   `json:"lambda"`
+	Result []PredictionPatternResult `json:"result"`
+}
+
+type PredictionPatternResult struct {
+	UserID int64 `json:"userId"`
+	// その曜日に来る確率 r（層 1）
+	Rate float64 `json:"rate"`
+	// 当てはめた日時と、使った日数。まだ当てはめていなければ null と 0
+	FittedAt *string `json:"fittedAt"`
+	Days     int     `json:"days"`
+	// 日の型。その曜日での割合の高い順
+	Patterns []PatternSummary `json:"patterns"`
+	// 0:00 から 10 分刻み 144 点の在室確率 r·Σ_k P(k|曜日)·在室割合_k。当てはめていなければ null
+	Presence []float64 `json:"presence"`
+}
+
+type PatternSummary struct {
+	// 型の中心の来訪時刻（"HH:MM"）と滞在時間（分）
+	Visit       string  `json:"visit"`
+	StayMinutes float64 `json:"stayMinutes"`
+	// その曜日に来た日のうち、この型の割合（平滑化後）
+	Share float64 `json:"share"`
+	// すべての曜日で、この型の割合
+	Overall float64 `json:"overall"`
+}

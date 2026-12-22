@@ -3,6 +3,7 @@ package calendar
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestOpenDaysBetween(t *testing.T) {
@@ -44,5 +45,19 @@ func TestParseDate(t *testing.T) {
 	d, err := ParseDate("2026-12-22")
 	if err != nil || d.Hour() != 0 || d.Format(DateLayout) != "2026-12-22" {
 		t.Fatalf("got %v, %v", d, err)
+	}
+}
+
+func TestNextAt(t *testing.T) {
+	cases := []struct{ now, want time.Time }{
+		{time.Date(2026, 12, 22, 3, 59, 0, 0, JST), time.Date(2026, 12, 22, 4, 0, 0, 0, JST)},
+		{time.Date(2026, 12, 22, 4, 0, 0, 0, JST), time.Date(2026, 12, 23, 4, 0, 0, 0, JST)},
+		{time.Date(2026, 12, 31, 23, 0, 0, 0, JST), time.Date(2027, 1, 1, 4, 0, 0, 0, JST)},
+		{time.Date(2026, 12, 21, 19, 30, 0, 0, time.UTC), time.Date(2026, 12, 23, 4, 0, 0, 0, JST)}, // 22日 4:30 JST
+	}
+	for _, c := range cases {
+		if got := NextAt(c.now, 4); !got.Equal(c.want) {
+			t.Errorf("NextAt(%v) = %v, want %v", c.now, got, c.want)
+		}
 	}
 }

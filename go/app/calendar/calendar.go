@@ -48,3 +48,13 @@ func OpenDaysBetween(from, to time.Time, closed map[string]bool) []string {
 	}
 	return open
 }
+
+// NextAt は now より後の、最初の hour:00（JST）
+func NextAt(now time.Time, hour int) time.Time {
+	now = now.In(JST)
+	next := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, JST)
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next
+}
