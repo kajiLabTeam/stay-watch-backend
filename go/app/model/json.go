@@ -250,3 +250,44 @@ type OpenDaysResponse struct {
 	To       string   `json:"to"`
 	OpenDays []string `json:"openDays"`
 }
+
+// 1 人・1 曜日の予測（統合計画の層 1・層 2）
+type PredictionDayResponse struct {
+	Weekday int                   `json:"weekday"`
+	Result  []PredictionDayResult `json:"result"`
+}
+
+type PredictionDayResult struct {
+	UserID int64 `json:"userId"`
+	// その曜日に来る確率 r
+	Rate float64 `json:"rate"`
+	// 0:00 から 10 分刻み 144 点の在室確率
+	Presence []float64 `json:"presence"`
+	// 来る日に限った来訪・退室時刻の CDF（0〜1、10 分刻み 144 点）。その曜日に来たことがなければ null
+	VisitCDF     []float64 `json:"visitCdf"`
+	DepartureCDF []float64 `json:"departureCdf"`
+	// 代表時刻（GMM の重みが最大の成分の中心）。データがなければ ""
+	RepresentativeVisit     string `json:"representativeVisit"`
+	RepresentativeDeparture string `json:"representativeDeparture"`
+}
+
+// 今日のこれから来る確率と、今日の入退室の状況
+type RemainingVisitResponse struct {
+	Time    string                 `json:"time"`
+	Weekday int                    `json:"weekday"`
+	Result  []RemainingVisitResult `json:"result"`
+}
+
+type RemainingVisitResult struct {
+	UserID int64 `json:"userId"`
+	// 今日すでに来たか（在室中を含む）
+	Arrived bool `json:"arrived"`
+	// 今在室しているか
+	InRoom bool `json:"inRoom"`
+	// 今日来て今は退室しているとき、最後の退室時刻 "HH:MM"。それ以外は null
+	LeftAt *string `json:"leftAt"`
+	// 一時的な退室とみなす長さ D（分）
+	GraceMinutes float64 `json:"graceMinutes"`
+	// まだ来ていないとき、これから来る確率 r(1−F(t))/(1−r·F(t))。来ていれば null
+	Probability *float64 `json:"probability"`
+}

@@ -67,6 +67,8 @@ func SetUpServer() *gin.Engine {
 		versionEngine.GET("/signup", controller.SignUp)
 		versionEngine.GET("/prediction/probability/:action", controller.GetProbability)
 		versionEngine.GET("/prediction/time/:action", controller.GetPredictionTime)
+		versionEngine.GET("/prediction/day", controller.GetPredictionDay)
+		versionEngine.GET("/prediction/remaining/visit", controller.GetRemainingVisit)
 		versionEngine.GET("/admin/closed-days", controller.GetClosedDays)
 		versionEngine.POST("/admin/closed-days", controller.CreateClosedDay)
 		versionEngine.DELETE("/admin/closed-days/:date", controller.DeleteClosedDay)
