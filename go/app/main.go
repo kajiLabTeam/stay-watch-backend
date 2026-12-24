@@ -5,6 +5,7 @@ import (
 	"time"
 
 	controller "Stay_watch/controller"
+	"Stay_watch/docs"
 	"Stay_watch/middleware"
 	"Stay_watch/service"
 
@@ -40,6 +41,9 @@ func SetUpServer() *gin.Engine {
 		AllowCredentials: true,
 		MaxAge:           24 * time.Hour,
 	}))
+
+	// API の仕様（Swagger UI）。認証より前に登録する
+	docs.Register(engine)
 
 	// トークンの検証やAPIキーの検証
 	engine.Use(middleware.AuthCheck())
