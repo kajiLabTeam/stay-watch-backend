@@ -177,8 +177,7 @@ use app;
 
 
 
-### API の仕様（Swagger）
 
-backend を起動して `http://localhost:8082/docs` を開くと、Swagger UI で API の仕様を見られる。右上の **Authorize** に API キー（`STAYWATCH_API_KEY`）を入れると、そのまま API を試せる。仕様は `go/app/docs/openapi.yaml` に手で書いているので、API を変えたら合わせて直す。現在は閉室日と開室日の API だけを載せている。
+### 閉室日の登録
 
-閉室日の登録の手順は [go/app/docs/closed-days.md](go/app/docs/closed-days.md)。
+手順は [go/app/docs/closed-days.md](go/app/docs/closed-days.md)。

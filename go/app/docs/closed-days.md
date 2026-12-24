@@ -1,6 +1,6 @@
 # 閉室日の登録
 
-研究室が閉まっていた日（閉室日）を登録する手順。API の仕様は Swagger（`GET /docs`）で見られる。
+研究室が閉まっていた日（閉室日）を登録する手順。
 
 ## 閉室日とは
 
@@ -25,23 +25,7 @@
 - backend と slackbot の予測：分母（開室日）から除く
 - 検証コマンド（stay-watch-predict の `cmd/backtest`）：学習の分母から除き、その日は評価もしない
 
-## 方法 1：Swagger UI から登録する
-
-1. ブラウザで `<backend の URL>/docs` を開く（手元なら `http://localhost:8082/docs`）。
-2. 右上の **Authorize** を押し、`ApiKeyAuth` に API キー（サーバの環境変数 `STAYWATCH_API_KEY` の値）を入れて **Authorize** を押す。
-3. **POST /admin/closed-days** を開き、**Try it out** を押す。
-4. Request body に日付と理由を入れて **Execute** を押す。
-
-   ```json
-   { "date": "2026-12-28", "reason": "年末年始" }
-   ```
-
-   `201` が返れば登録できている。同じ日がすでに登録されていれば `409` が返る。
-5. **GET /admin/closed-days** で一覧を確かめる。
-
-1 回の呼び出しで登録できるのは 1 日分。期間をまとめて登録するときは方法 2 を使う。
-
-## 方法 2：コマンドで登録する
+## 方法 1：API で登録する
 
 ```sh
 BASE=http://localhost:8082/api/v1      # backend の URL
@@ -70,7 +54,16 @@ curl -sS -X DELETE "$BASE/admin/closed-days/2026-12-28" -H "X-API-Key: $KEY"
 
 各日の行に `201`（登録した）か `409`（登録済み）が出れば問題ない。
 
-## 方法 3：DB に直接登録する
+| API | 内容 |
+| --- | --- |
+| `GET /api/v1/admin/closed-days?from=&to=` | 期間の閉室日の一覧（省略時は 1 年前〜今日） |
+| `POST /api/v1/admin/closed-days` | 1 日を登録。本文は `{"date":"YYYY-MM-DD","reason":"理由"}`（reason は省略可）。登録済みなら `409` |
+| `DELETE /api/v1/admin/closed-days/{date}` | 1 日を削除。登録がなければ `404` |
+| `GET /api/v1/open-days?from=&to=` | 期間の開室日（閉室日でない日）の一覧 |
+
+どれも認証が必要（ヘッダ `X-API-Key` に `STAYWATCH_API_KEY` の値、または Firebase の ID トークン）。
+
+## 方法 2：DB に直接登録する
 
 閉室日の API が入った backend がまだサーバで動いていないとき（API が `404` を返すとき）は、DB に直接書き込む。テーブルは、新しい backend が起動したときに自動で作られる（GORM の AutoMigrate）。それより前に登録するなら、同じ形のテーブルを先に作る。
 
