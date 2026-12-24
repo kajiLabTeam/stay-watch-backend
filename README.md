@@ -176,3 +176,8 @@ use app;
 
 
 
+
+
+### 閉室日の登録
+
+手順は [go/app/docs/closed-days.md](go/app/docs/closed-days.md)。
