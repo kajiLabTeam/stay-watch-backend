@@ -31,13 +31,14 @@ func mondays() ([]Stay, time.Time) {
 func TestPredictRegularMonday(t *testing.T) {
 	stays, today := mondays()
 	d := Predict(stays, nil, today, time.Monday, DefaultOptions)
-	if d.Rate < 0.85 || d.Rate >= 1 {
+	// 10 週すべて来ている。重み（半減期 8 週）の合計 W ≈ 6.4 で、r = (W + 0.5) / (W + 2.5) ≈ 0.78
+	if d.Rate < 0.75 || d.Rate >= 1 {
 		t.Fatalf("rate = %v", d.Rate)
 	}
 	if d.RepresentativeVisit != "10:00" || d.RepresentativeDeparture != "18:00" {
 		t.Errorf("representative = %s / %s (today's 07:00 must not leak)", d.RepresentativeVisit, d.RepresentativeDeparture)
 	}
-	if len(d.Presence) != Points || d.Presence[14*6] < 0.85 || d.Presence[21*6] > 0.01 {
+	if len(d.Presence) != Points || d.Presence[14*6] < 0.75 || d.Presence[21*6] > 0.01 {
 		t.Errorf("presence at 14:00 = %v, 21:00 = %v", d.Presence[14*6], d.Presence[21*6])
 	}
 	if d.VisitCDF[0] > 1e-6 || d.VisitCDF[Points-1] < 1-1e-6 {
@@ -86,7 +87,8 @@ func TestClosedDaysLeaveTheDenominator(t *testing.T) {
 
 func TestNoData(t *testing.T) {
 	d := Predict(nil, nil, days.Date(2026, 12, 22), time.Monday, DefaultOptions)
-	if d.Rate != 0.5 || len(d.Presence) != Points {
+	// データがなければ事前分布の平均 α / (α + β) = 0.2
+	if math.Abs(d.Rate-0.2) > 1e-12 || len(d.Presence) != Points {
 		t.Fatalf("got %+v", d)
 	}
 }
@@ -133,5 +135,30 @@ func TestOpenStay(t *testing.T) {
 	d := Predict(stays, nil, today, time.Monday, DefaultOptions)
 	if d.RepresentativeDeparture != "18:00" {
 		t.Errorf("an unclosed stay must not count as leaving: %s", d.RepresentativeDeparture)
+	}
+}
+
+func TestVisitByAndDepartBy(t *testing.T) {
+	stays, today := mondays()
+	d := Predict(stays, nil, today, time.Monday, DefaultOptions)
+	// 毎週 10:00 来訪、18:00 退室
+	if p := d.VisitBy(12*60, true); math.Abs(p-d.Rate) > 0.01 {
+		t.Errorf("visit by 12:00 = %v, want r = %v", p, d.Rate)
+	}
+	if p := d.VisitBy(8*60, true); p > 0.01 {
+		t.Errorf("visit by 8:00 = %v", p)
+	}
+	if p := d.VisitBy(8*60, false); math.Abs(p-d.Rate) > 0.01 {
+		t.Errorf("visit after 8:00 = %v, want r", p)
+	}
+	if a, b := d.DepartBy(17*60, true), d.DepartBy(17*60, false); math.Abs(a+b-d.Rate) > 1e-9 {
+		t.Errorf("by + after = %v, want r = %v", a+b, d.Rate)
+	}
+	if p := d.DepartBy(20*60, true); math.Abs(p-d.Rate) > 0.01 {
+		t.Errorf("departed by 20:00 = %v", p)
+	}
+	tue := Predict(stays, nil, today, time.Tuesday, DefaultOptions)
+	if tue.VisitBy(12*60, true) != 0 || tue.VisitBy(12*60, false) != 0 || tue.DepartBy(12*60, false) != 0 {
+		t.Error("never came on Tuesday: 0")
 	}
 }

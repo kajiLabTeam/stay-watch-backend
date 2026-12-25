@@ -32,10 +32,16 @@ type Options struct {
 	Prior     rate.Prior
 }
 
-// DefaultOptions は統合計画の初期値（半減期 8 週、α = β = 1）
+// Prior は在室の予測に使う事前分布 Beta(α, β)。α = 0.5、β = 2（来る確率の見込みを 0.2 から始める）。
+// 検証（stay-watch-predict の cmd/backtest）で、選択期間（2026-06〜09）の在室の Brier スコアが
+// 候補（α, β）=（1, 1）（0.5, 0.5）（0.5, 2）（0.1, 1）のうち最も小さかった値。
+// 評価期間（2026-10〜12）でも、曜日平均・先週と同じ・従来の予測より良かった
+var Prior = rate.Prior{Alpha: 0.5, Beta: 2}
+
+// DefaultOptions は予測の設定（半減期 8 週、事前分布は Prior）
 var DefaultOptions = Options{
 	Weighting: days.HalfLife{Weeks: days.DefaultHalfLifeWeeks},
-	Prior:     rate.DefaultPrior,
+	Prior:     Prior,
 }
 
 // Day は 1 人・1 曜日の予測
@@ -136,6 +142,29 @@ func Predict(stays []Stay, closed days.Set, today time.Time, weekday time.Weekda
 
 // Remaining は、t（分）までに来ていないときに、これから来る確率
 func (d Day) Remaining(t float64) float64 { return d.person.Remaining(t) }
+
+// VisitBy は来訪時刻の確率。forward なら t（分）までに来る確率 r·F来訪(t)、
+// そうでなければ t より後に来る確率 r·(1 − F来訪(t))。その曜日に来たことがなければ 0
+func (d Day) VisitBy(t float64, forward bool) float64 {
+	return byTime(d.person.R, d.person.Visit, t, forward)
+}
+
+// DepartBy は退室時刻の確率。forward なら t（分）までに帰る確率 r·F退室(t)、
+// そうでなければ t より後に帰る確率 r·(1 − F退室(t))。退室のデータがなければ 0
+func (d Day) DepartBy(t float64, forward bool) float64 {
+	return byTime(d.person.R, d.person.Depart, t, forward)
+}
+
+func byTime(r float64, m *gmm.Model, t float64, forward bool) float64 {
+	if m == nil {
+		return 0
+	}
+	f := m.CDF(t)
+	if !forward {
+		f = 1 - f
+	}
+	return math.Min(1, math.Max(0, r*f))
+}
 
 // Grace は一時的な退室とみなす長さ D（分）。同じ日の退室から再入室までの長さの
 // 95 パーセンタイルで、記録が 5 件未満なら 60 分。today 以降のログは使わない
