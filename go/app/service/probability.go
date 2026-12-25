@@ -1,90 +1,59 @@
 package service
 
 import (
+	"fmt"
 	"log"
-	"sync"
+	"time"
 
+	"Stay_watch/calendar"
+	"Stay_watch/forecast"
 	"Stay_watch/model"
-	"Stay_watch/stat"
 )
 
 type ProbabilityService struct{}
 
-// goroutineを使って予測結果を取得する
-func (ProbabilityService) GetProbability(action string, userIDs []int64, weekday int, time string, isForward bool) (model.ProbabilityResponse, error) {
-	room := RoomService{}
-	// 予測結果を格納するチャネル
-	var wg sync.WaitGroup
-	wg.Add(len(userIDs))
-	ch := make(chan model.ProbabilityResult, len(userIDs))
-	// ユーザーごとにgoroutineを生成して予測結果を取得
-	for _, userID := range userIDs {
-		go func(userID int64, wg *sync.WaitGroup) {
-			weeks, err := room.GetWeeksSinceFirstLog(userID)
-			defer wg.Done() // Goroutineが終了したらWaitGroupを減らす
-			if err != nil {
-				ch <- model.ProbabilityResult{UserID: userID, Probability: 0}
-				log.Println("Error getting weeks since first log:", err)
-				return
-			}
-			var logs []model.Log
-			switch action {
-			case "visit":
-				logs, err = room.GetEarliestEntryByUserAndWeekday(userID, weekday)
-			case "departure":
-				logs, err = room.GetLatestExitByUserAndWeekday(userID, weekday)
-			default:
-				ch <- model.ProbabilityResult{UserID: userID, Probability: 0}
-				log.Println("Invalid action:", action)
-				return
-			}
-			if err != nil {
-				ch <- model.ProbabilityResult{UserID: userID, Probability: 0}
-				log.Println("Error getting logs:", err)
-				return
-			}
-			var p ProbabilityService
-			result, err := p.PredictProbability(logs, weeks, time, isForward, action == "departure")
-			if err != nil {
-				ch <- model.ProbabilityResult{UserID: userID, Probability: 0}
-				log.Println("Error getting probability:", err)
-				return
-			}
-			ch <- model.ProbabilityResult{UserID: userID, Probability: result}
-		}(userID, &wg)
+// GetProbability は各ユーザの、曜日 weekday（MySQL の WEEKDAY、月=0）の来訪・退室時刻の確率を返す。
+// action が "visit" なら来訪、"departure" なら退室。isForward なら時刻 hhmm までに、
+// そうでなければ hhmm より後に、その曜日に来訪（退室）する確率。
+//
+// 統合計画の予測（層 1 × 層 2）で計算する：その曜日に来る確率 r × 来る日に限った時刻の CDF。
+// その曜日に来たことがない人、ログを取得できなかった人は 0
+func (ProbabilityService) GetProbability(action string, userIDs []int64, weekday int, hhmm string, isForward bool) (model.ProbabilityResponse, error) {
+	if action != "visit" && action != "departure" {
+		return model.ProbabilityResponse{}, fmt.Errorf("invalid action: %s", action)
 	}
-	go func() {
-		wg.Wait()
-		close(ch) // すべての Goroutine が終了したらチャネルを閉じる
-	}()
-	// 予測結果を格納
-	var results []model.ProbabilityResult
-	for range userIDs {
-		result := <-ch
-		results = append(results, result)
+	t, err := clockMinutes(hhmm)
+	if err != nil {
+		return model.ProbabilityResponse{}, err
 	}
-	// 予測結果を返す
-	response := model.ProbabilityResponse{
-		Weekday:   weekday,
-		Time:      time,
-		IsForward: isForward,
-		Result:    results,
+	today := calendar.Today()
+	closed, err := closedSet(today)
+	if err != nil {
+		return model.ProbabilityResponse{}, err
 	}
-	return response, nil
+	res := model.ProbabilityResponse{Weekday: weekday, Time: hhmm, IsForward: isForward, Result: []model.ProbabilityResult{}}
+	for _, id := range userIDs {
+		stays, err := userStays(id)
+		if err != nil {
+			log.Printf("prediction probability: user %d: %v", id, err)
+			res.Result = append(res.Result, model.ProbabilityResult{UserID: id, Probability: 0})
+			continue
+		}
+		d := forecast.Predict(stays, closed, today, forecast.MySQLWeekday(weekday), forecast.DefaultOptions)
+		p := d.VisitBy(t, isForward)
+		if action == "departure" {
+			p = d.DepartBy(t, isForward)
+		}
+		res.Result = append(res.Result, model.ProbabilityResult{UserID: id, Probability: p})
+	}
+	return res, nil
 }
 
-// logsからtimeまでに(or以降に)来訪する確率の予測結果を取得する
-// useEndAtがtrueのときはend_at(退室時刻)、falseのときはstart_at(入室時刻)を使う
-func (ProbabilityService) PredictProbability(logs []model.Log, weeks int, time string, isForward bool, useEndAt bool) (float64, error) {
-	// logsから時刻を"15:04"形式に変換してスライスに格納
-	var times []string
-	for _, log := range logs {
-		t := log.StartAt
-		if useEndAt {
-			t = log.EndAt
-		}
-		times = append(times, t.Format("15:04"))
+// clockMinutes は "HH:MM" を 0:00 からの分にする
+func clockMinutes(hhmm string) (float64, error) {
+	t, err := time.Parse("15:04", hhmm)
+	if err != nil {
+		return 0, fmt.Errorf("time must be HH:MM: %w", err)
 	}
-
-	return stat.GetProbability(times, time, weeks, isForward)
+	return float64(t.Hour()*60 + t.Minute()), nil
 }

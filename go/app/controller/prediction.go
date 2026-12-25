@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// 来訪確率の予測
+// 来訪・退室時刻の確率の予測（統合計画の予測：その曜日に来る確率 r × 時刻の CDF）
 // GET /prediction/probability/:action
 func GetProbability(c *gin.Context) {
 	// パラメータの取得
@@ -76,7 +76,7 @@ func GetProbability(c *gin.Context) {
 	c.JSON(http.StatusOK, probability)
 }
 
-// 来訪時刻の予測
+// 来訪・退室の代表時刻の予測（統合計画の予測：GMM の最も重い成分の中心）
 // GET /prediction/time/:action
 func GetPredictionTime(c *gin.Context) {
 	// パラメータの取得
