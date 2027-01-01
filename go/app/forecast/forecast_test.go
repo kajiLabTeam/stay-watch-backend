@@ -31,8 +31,8 @@ func mondays() ([]Stay, time.Time) {
 func TestPredictRegularMonday(t *testing.T) {
 	stays, today := mondays()
 	d := Predict(stays, nil, today, time.Monday, DefaultOptions)
-	// 10 週すべて来ている。重み（半減期 8 週）の合計 W ≈ 6.4 で、r = (W + 0.5) / (W + 2.5) ≈ 0.78
-	if d.Rate < 0.75 || d.Rate >= 1 {
+	// 10 週すべて来ている。重み（半減期 15 週）の合計 W ≈ 8.0 で、r = (W + 0.5) / (W + 2.5) ≈ 0.81
+	if d.Rate < 0.78 || d.Rate >= 1 {
 		t.Fatalf("rate = %v", d.Rate)
 	}
 	if d.RepresentativeVisit != "10:00" || d.RepresentativeDeparture != "18:00" {
@@ -93,10 +93,15 @@ func TestNoData(t *testing.T) {
 	}
 }
 
-func TestGraceAndToday(t *testing.T) {
+func TestReturnProbabilityAndToday(t *testing.T) {
 	stays, today := mondays()
-	if g := Grace(stays, today); math.Abs(g-30) > 1e-9 {
-		t.Errorf("grace = %v, want 30 (ten 30-minute lunch breaks)", g)
+	// 毎週 12:00 に出て 30 分で戻り、18:00 に帰る。
+	// 12:00 に出て 10 分なら戻る見込みが高く、18:00 に出たら低い。12:00 に出て 3 時間戻らなければ低い
+	lunch := ReturnProbability(stays, today, 720, 10, DefaultOptions)
+	home := ReturnProbability(stays, today, 1080, 10, DefaultOptions)
+	long := ReturnProbability(stays, today, 720, 180, DefaultOptions)
+	if lunch < 0.5 || home > 0.2 || long > 0.2 {
+		t.Errorf("return: lunch %v, home %v, long absence %v", lunch, home, long)
 	}
 	st := TodayStatus(stays, today)
 	if !st.Arrived || st.LeftAt != 480 {

@@ -94,14 +94,15 @@ func (PredictionDayService) GetRemainingVisit(userIDs []int64, minutes float64) 
 		}
 		st := forecast.TodayStatus(stays, today)
 		r := model.RemainingVisitResult{
-			UserID:       id,
-			Arrived:      st.Arrived || inRoom,
-			InRoom:       inRoom,
-			GraceMinutes: forecast.Grace(stays, today),
+			UserID:  id,
+			Arrived: st.Arrived || inRoom,
+			InRoom:  inRoom,
 		}
 		if r.Arrived && !inRoom && st.LeftAt >= 0 {
 			left := forecast.Clock(st.LeftAt)
 			r.LeftAt = &left
+			p := forecast.ReturnProbability(stays, today, st.LeftAt, minutes-st.LeftAt, forecast.DefaultOptions)
+			r.ReturnProbability = &p
 		}
 		if !r.Arrived {
 			p := forecast.Predict(stays, closed, today, today.Weekday(), forecast.DefaultOptions).Remaining(minutes)
