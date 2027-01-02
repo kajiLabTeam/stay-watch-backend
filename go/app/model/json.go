@@ -286,8 +286,9 @@ type RemainingVisitResult struct {
 	InRoom bool `json:"inRoom"`
 	// 今日来て今は退室しているとき、最後の退室時刻 "HH:MM"。それ以外は null
 	LeftAt *string `json:"leftAt"`
-	// 一時的な退室とみなす長さ D（分）
-	GraceMinutes float64 `json:"graceMinutes"`
+	// 今日来て今は退室しているとき、今日のうちに戻ってくる確率（stay-watch-predict の score.ReturnModel）。
+	// それ以外は null
+	ReturnProbability *float64 `json:"returnProbability"`
 	// まだ来ていないとき、これから来る確率 r(1−F(t))/(1−r·F(t))。来ていれば null
 	Probability *float64 `json:"probability"`
 }

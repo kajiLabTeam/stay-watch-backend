@@ -32,13 +32,12 @@ type Options struct {
 	Prior     rate.Prior
 }
 
-// Prior は在室の予測に使う事前分布 Beta(α, β)。α = 0.5、β = 2（来る確率の見込みを 0.2 から始める）。
-// 検証（stay-watch-predict の cmd/backtest）で、選択期間（2026-06〜09）の在室の Brier スコアが
-// 候補（α, β）=（1, 1）（0.5, 0.5）（0.5, 2）（0.1, 1）のうち最も小さかった値。
-// 評価期間（2026-10〜12）でも、曜日平均・先週と同じ・従来の予測より良かった
-var Prior = rate.Prior{Alpha: 0.5, Beta: 2}
+// Prior は在室の予測に使う事前分布 Beta(α, β)。stay-watch-predict v0.3.0 の共通の値
+// （α = 0.5、β = 2。来る確率の見込みを 0.2 から始める）。人・活動・一時退室で同じ値を使う
+var Prior = rate.DefaultPrior
 
-// DefaultOptions は予測の設定（半減期 8 週、事前分布は Prior）
+// DefaultOptions は予測の設定。stay-watch-predict v0.3.0 の共通の値
+// （新しさの重みの半減期 15 週、事前分布は Prior）。時刻の分布（GMM）の σ の下限は 45 分（gmm.MinStd）
 var DefaultOptions = Options{
 	Weighting: days.HalfLife{Weeks: days.DefaultHalfLifeWeeks},
 	Prior:     Prior,
@@ -166,9 +165,10 @@ func byTime(r float64, m *gmm.Model, t float64, forward bool) float64 {
 	return math.Min(1, math.Max(0, r*f))
 }
 
-// Grace は一時的な退室とみなす長さ D（分）。同じ日の退室から再入室までの長さの
-// 95 パーセンタイルで、記録が 5 件未満なら 60 分。today 以降のログは使わない
-func Grace(stays []Stay, today time.Time) float64 {
+// ReturnProbability は、今日 left（分）に退室して away 分たっても戻っていない人が、今日のうちに戻ってくる確率。
+// 過去の退室（全曜日、today より前）から stay-watch-predict の score.ReturnModel で求める：
+// 戻った退室の割合 p、戻った退室・帰った退室それぞれの時刻の分布、戻るまでの長さの分布を使う
+func ReturnProbability(stays []Stay, today time.Time, left, away float64, opt Options) float64 {
 	today = days.Of(today)
 	var all []score.Stay
 	for d, x := range groupByDay(stays) {
@@ -176,7 +176,8 @@ func Grace(stays []Stay, today time.Time) float64 {
 			all = append(all, x.stays...)
 		}
 	}
-	return score.Grace(score.Gaps(all))
+	m := score.NewReturnModel(score.Exits(all), today, opt.Weighting, opt.Prior, gmm.MinStd)
+	return m.P(left, away)
 }
 
 // Today は今日の入退室の状況
