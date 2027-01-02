@@ -178,6 +178,18 @@ use app;
 
 
 
+### 来訪予測
+
+予測は [stay-watch-predict](https://github.com/kajiLabTeam/stay-watch-predict) v0.3.0 で計算する（`go/app/forecast`）。設定は v0.3.0 の共通の値：事前分布 α = 0.5・β = 2、新しさの重みの半減期 15 週、来訪・退室時刻の分布（GMM）の σ の下限 45 分。閉室日は学習から除く。
+
+| エンドポイント | 中身 |
+| --- | --- |
+| `GET /prediction/day?user-id=&weekday=` | 曜日ごとの、来る確率 `rate`、10 分刻みの在室確率 `presence`、来訪・退室時刻の累積分布、代表時刻 |
+| `GET /prediction/remaining/visit?user-id=&time=` | 今日の状況：来たか（`arrived`）、在室中か（`inRoom`）。まだ来ていなければ、これから来る確率 `probability`。今日来て今は退室していれば、最後の退室時刻 `leftAt` と、今日のうちに戻ってくる確率 `returnProbability`（過去の退室から、戻った割合・退室した時刻・戻るまでの長さで求める） |
+| `GET /prediction/pattern?user-id=&weekday=` | 日の型（試作。ダッシュボードでは使っていない） |
+
+ダッシュボード（stay-watch-slackbot の `GET /api/board`）は `day` と `remaining/visit` を使う。
+
 ### 閉室日の登録
 
 手順は [go/app/docs/closed-days.md](go/app/docs/closed-days.md)。
